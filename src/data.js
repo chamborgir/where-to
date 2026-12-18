@@ -93,7 +93,9 @@ export const OPTS = {
         "Couple outfit",
         "Souvenirs",
         "Skincare / makeup",
-        "Try something new",
+        "Gadgets",
+        "Appliances",
+        "Buy something new",
     ],
     look: [
         "Window shopping",
@@ -106,6 +108,8 @@ export const OPTS = {
         "Date spots",
         "Toy store",
         "Hotels / resorts",
+        "Gadgets",
+        "Appliances",
     ],
 };
 
