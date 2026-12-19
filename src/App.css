@@ -77,3 +77,34 @@ main>h2,.grid>*,.chips>*,.primary,.dock{animation:pop .45s var(--ease) backwards
 .sug small{opacity:.7}
 .why{font-style:italic}
 @keyframes spin2{to{transform:rotate(360deg)}}
+
+.modal{position:fixed;inset:0;z-index:50;display:flex;align-items:flex-end;justify-content:center;
+  background:rgba(31,77,58,.35);animation:fade .2s}
+.sheet{width:100%;max-width:480px;max-height:80dvh;overflow:auto;display:flex;flex-direction:column;gap:10px;
+  background:var(--bg);border-radius:28px 28px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));
+  animation:slideUp .35s var(--ease)}
+.sheet-head{display:flex;align-items:center;justify-content:space-between}
+.sheet-head h3{margin:0;font-size:1.1rem}
+.sheet .hint{display:flex;justify-content:center;gap:6px;align-items:center;margin:8px 0}
+.sheet .hint .ic{animation:spin2 1s linear infinite}
+.sheet .sug{width:100%}
+@keyframes fade{from{opacity:0}}
+@keyframes slideUp{from{transform:translateY(100%)}}
+.sugwrap{display:flex;flex-direction:column;gap:4px}
+.maps{display:inline-flex;align-items:center;gap:4px;align-self:flex-start;margin-left:16px;
+  font-size:.8rem;color:var(--p);text-underline-offset:3px}
+
+  .icon-btn{position:relative}
+.badge{position:absolute;top:2px;right:0;min-width:18px;height:18px;padding:0 5px;border-radius:9px;
+  background:var(--p);color:var(--pl);font-size:.7rem;display:grid;place-items:center;animation:pop .3s var(--ease)}
+.page{position:fixed;inset:0;z-index:40;overflow:auto;background:var(--bg);animation:fade .2s}
+.page-in{max-width:480px;margin:0 auto;min-height:100dvh;display:flex;flex-direction:column;gap:12px;
+  padding:env(safe-area-inset-top) 16px calc(24px + env(safe-area-inset-bottom))}
+.plan{display:flex;gap:12px;align-items:flex-start;background:var(--card);border:1.5px solid var(--pl);
+  border-radius:24px;padding:14px;animation:pop .4s var(--ease) backwards}
+.plan.gone{animation:poof .22s forwards}
+.plan-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.plan-body small{opacity:.7}
+.plan-body .maps{margin:6px 0 0}
+.plan .tile{flex:none;width:44px;height:44px}
+.del{color:#c0392b;flex:none}

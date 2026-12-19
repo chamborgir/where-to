@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase";
-import { CATS, OPTS, WHERE_DEFAULT, WHERE, WHEN, CITY } from "./data";
+import { CATS, OPTS, WHERE_DEFAULT, WHERE, WHEN, CITY, CITY_LL } from "./data";
 import "./App.css";
 
 const Icon = ({ n, size = 20 }) => {
@@ -40,6 +40,13 @@ export default function App() {
     const [busy, setBusy] = useState(false);
     const [err, setErr] = useState("");
     const [why, setWhy] = useState("");
+    const [open, setOpen] = useState(false);
+    const [mapUrl, setMapUrl] = useState("");
+    const [more, setMore] = useState(false);
+    const [fromAi, setFromAi] = useState(false);
+    const [plans, setPlans] = useState([]);
+    const [showSaved, setShowSaved] = useState(false);
+    const [justSaved, setJustSaved] = useState(false);
     const t = useRef();
 
     useEffect(() => {
@@ -53,8 +60,15 @@ export default function App() {
                 .select("*")
                 .order("created_at");
             setSaved(data ?? []);
+            const p = await supabase
+                .from("plans")
+                .select("*")
+                .order("created_at", { ascending: false });
+            setPlans(p.data ?? []);
         })();
     }, []);
+
+    useEffect(() => setJustSaved(false), [pick, where, when]);
 
     const mine = saved.filter((s) => s.category === cat);
     const pool = cat ? [...OPTS[cat], ...mine.map((s) => s.label)] : [];
@@ -86,10 +100,18 @@ export default function App() {
         setWhere(null);
         setWhen(null);
         setWhy("");
+        setMapUrl("");
+        setFromAi(false);
+        setSug([]);
+        setAi(false);
+        setNote("");
     };
     const choose = (v) => {
         setPick(v);
         setWhere(null);
+        setWhy("");
+        setMapUrl("");
+        setFromAi(false);
         setStep(2);
     };
 
@@ -103,6 +125,33 @@ export default function App() {
         setTimeout(() => del(s.id), 220);
     };
 
+    async function savePlan() {
+        if (justSaved) return;
+        const { data, error } = await supabase
+            .from("plans")
+            .insert({
+                category: cat,
+                pick,
+                place: where,
+                at_time: when,
+                why: why || null,
+                url: mapUrl || null,
+            })
+            .select()
+            .single();
+        if (error) return console.error(error);
+        setPlans((p) => [data, ...p]);
+        setJustSaved(true);
+    }
+    function delPlan(id) {
+        setGone(id);
+        setTimeout(async () => {
+            await supabase.from("plans").delete().eq("id", id);
+            setPlans((p) => p.filter((x) => x.id !== id));
+            setGone(null);
+        }, 220);
+    }
+
     const back = step === 1 ? reset : () => setStep(step - 1);
     const summary = [
         [step >= 2 && pick, "tag"],
@@ -111,6 +160,9 @@ export default function App() {
     ];
 
     async function ask() {
+        if (!note.trim() || busy) return;
+        setMore(false);
+        setOpen(true);
         setBusy(true);
         setErr("");
         setSug([]);
@@ -124,18 +176,15 @@ export default function App() {
                     "Content-Type": "application/json",
                     Authorization: `Bearer ${session?.access_token}`,
                 },
-                body: JSON.stringify({
-                    note,
-                    city: CITY,
-                    now: new Date().toString(),
-                    saved: saved.map((s) => s.label),
-                }),
+                body: JSON.stringify({ note, city: CITY, ll: CITY_LL }),
             });
-            if (!r.ok) throw new Error();
+            if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
             const { items } = await r.json();
             setSug(items);
-            if (!items.length) setErr("No ideas came back. Try again.");
-        } catch {
+            if (!items.length)
+                setErr("No matching places found. Try different words.");
+        } catch (e) {
+            console.error(e);
             setErr("Couldn’t get ideas. Try again.");
         }
         setBusy(false);
@@ -143,22 +192,27 @@ export default function App() {
     const applySug = (s) => {
         setCat(s.cat);
         setPick(s.pick);
-        setWhere(s.where);
+        setWhere(s.place);
         setWhen(s.when);
         setWhy(s.why);
+        setMapUrl(s.url || "");
+        setFromAi(true);
         setStep(4);
-        setAi(false);
-        setSug([]);
+        setOpen(false);
+    };
+    const backToIdeas = () => {
+        setStep(0);
+        setOpen(true);
     };
 
     return (
         <main>
             <header>
-                {step > 0 && step < 4 ? (
+                {(step > 0 && step < 4) || (step === 4 && fromAi) ? (
                     <button
                         className="icon-btn"
                         aria-label="Back"
-                        onClick={back}
+                        onClick={step === 4 ? backToIdeas : back}
                     >
                         <Icon n="arrow-left" />
                     </button>
@@ -166,7 +220,16 @@ export default function App() {
                     <span className="icon-btn" />
                 )}
                 <h1>{/* <Icon n="compass" size={22} /> */}</h1>
-                <span className="icon-btn" />
+                <button
+                    className="icon-btn"
+                    aria-label="Saved plans"
+                    onClick={() => setShowSaved(true)}
+                >
+                    <Icon n="bookmark" />
+                    {plans.length > 0 && (
+                        <b className="badge">{plans.length}</b>
+                    )}
+                </button>
             </header>
 
             {step >= 2 && (
@@ -217,39 +280,18 @@ export default function App() {
                             <input
                                 value={note}
                                 onChange={(e) => setNote(e.target.value)}
-                                onKeyDown={(e) =>
-                                    e.key === "Enter" && !busy && ask()
-                                }
-                                placeholder="Mood, budget, weather… (optional)"
+                                onKeyDown={(e) => e.key === "Enter" && ask()}
+                                placeholder="e.g. craving sushi near home"
                                 maxLength={200}
                             />
                             <button
                                 className="primary"
-                                disabled={busy}
+                                disabled={busy || !note.trim()}
                                 onClick={ask}
                             >
                                 <Icon n={busy ? "loader" : "sparkles"} />{" "}
                                 {busy ? "Thinking…" : "Suggest"}
                             </button>
-                            {err && <p className="hint">{err}</p>}
-                            {sug.map((s, i) => (
-                                <button
-                                    key={i}
-                                    className="sug"
-                                    onClick={() => applySug(s)}
-                                >
-                                    <span className="tile">
-                                        <Icon n={CATS[s.cat].icon} />
-                                    </span>
-                                    <span>
-                                        <strong>{s.pick}</strong>
-                                        <small>
-                                            {s.where} · {s.when}
-                                        </small>
-                                        <small>{s.why}</small>
-                                    </span>
-                                </button>
-                            ))}
                         </div>
                     )}
                 </>
@@ -354,34 +396,179 @@ export default function App() {
                 <>
                     <h2>Your plan</h2>
                     <div className="result">
-                        {why && <p className="why">{why}</p>}
-
                         <span className="tile">
                             <Icon n={CATS[cat].icon} size={28} />
                         </span>
                         <strong>{pick}</strong>
+                        {why && <p className="why">{why}</p>}
                         <p>
                             <Icon n="map-pin" size={16} /> {where}
                         </p>
                         <p>
                             <Icon n="clock" size={16} /> {when}
                         </p>
+                        {mapUrl && (
+                            <a
+                                className="maps"
+                                href={mapUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                            >
+                                <Icon n="map" size={14} /> Open in Google Maps
+                            </a>
+                        )}
                     </div>
+                    <button
+                        className="primary"
+                        disabled={justSaved}
+                        onClick={savePlan}
+                    >
+                        <Icon n={justSaved ? "check" : "bookmark"} />{" "}
+                        {justSaved ? "Saved" : "Save plan"}
+                    </button>
                     <div className="dock">
-                        <button
-                            onClick={() => {
-                                setPick(rand(pool));
-                                setWhere(null);
-                                setStep(2);
-                            }}
-                        >
-                            <Icon n="dices" /> Re-roll
-                        </button>
+                        {fromAi ? (
+                            <button onClick={backToIdeas}>
+                                <Icon n="list" /> Other ideas
+                            </button>
+                        ) : (
+                            <button
+                                onClick={() => {
+                                    setPick(rand(pool));
+                                    setWhere(null);
+                                    setWhy("");
+                                    setMapUrl("");
+                                    setStep(2);
+                                }}
+                            >
+                                <Icon n="dices" /> Re-roll
+                            </button>
+                        )}
                         <button className="primary" onClick={reset}>
                             <Icon n="rotate-ccw" /> Start over
                         </button>
                     </div>
                 </>
+            )}
+
+            {showSaved && (
+                <div className="page">
+                    <div className="page-in">
+                        <header>
+                            <button
+                                className="icon-btn"
+                                aria-label="Back"
+                                onClick={() => setShowSaved(false)}
+                            >
+                                <Icon n="arrow-left" />
+                            </button>
+                            <h1>Saved plans</h1>
+                            <span className="icon-btn" />
+                        </header>
+                        {plans.length === 0 && (
+                            <p className="hint">No saved plans yet.</p>
+                        )}
+                        {plans.map((p) => (
+                            <div
+                                key={p.id}
+                                className={`plan${gone === p.id ? " gone" : ""}`}
+                            >
+                                <span className="tile">
+                                    <Icon n={CATS[p.category]?.icon ?? "tag"} />
+                                </span>
+                                <span className="plan-body">
+                                    <strong>{p.pick}</strong>
+                                    {p.place && <small>{p.place}</small>}
+                                    {p.at_time && <small>{p.at_time}</small>}
+                                    {p.why && <small>{p.why}</small>}
+                                    {p.url && (
+                                        <a
+                                            className="maps"
+                                            href={p.url}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                        >
+                                            <Icon n="map-pin" size={14} /> Open
+                                            in Google Maps
+                                        </a>
+                                    )}
+                                </span>
+                                <button
+                                    className="icon-btn del"
+                                    aria-label="Delete plan"
+                                    onClick={() => delPlan(p.id)}
+                                >
+                                    <Icon n="trash-2" />
+                                </button>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            )}
+
+            {open && (
+                <div className="modal" onClick={() => setOpen(false)}>
+                    <div
+                        className="sheet"
+                        role="dialog"
+                        aria-modal="true"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="sheet-head">
+                            <h3>AI ideas</h3>
+                            <button
+                                className="icon-btn"
+                                aria-label="Close"
+                                onClick={() => setOpen(false)}
+                            >
+                                <Icon n="x" />
+                            </button>
+                        </div>
+                        {busy && (
+                            <p className="hint">
+                                <Icon n="loader" size={16} /> Thinking…
+                            </p>
+                        )}
+                        {err && !busy && <p className="hint">{err}</p>}
+                        {(more ? sug : sug.slice(0, 4)).map((s, i) => (
+                            <div key={i} className="sugwrap">
+                                <button
+                                    className="sug"
+                                    onClick={() => applySug(s)}
+                                >
+                                    <span className="tile">
+                                        <Icon n={CATS[s.cat].icon} />
+                                    </span>
+                                    <span>
+                                        <strong>{s.place}</strong>
+                                        {s.where && <small>{s.where}</small>}
+                                        {s.why && <small>{s.why}</small>}
+                                    </span>
+                                </button>
+                                <a
+                                    className="maps"
+                                    href={s.url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                >
+                                    <Icon n="map-pin" size={14} /> Open in
+                                    Google Maps
+                                </a>
+                            </div>
+                        ))}
+                        {!busy && !more && sug.length > 4 && (
+                            <button onClick={() => setMore(true)}>
+                                <Icon n="chevron-down" /> Show {sug.length - 4}{" "}
+                                more
+                            </button>
+                        )}
+                        {!busy && (
+                            <button className="primary" onClick={ask}>
+                                <Icon n="refresh-cw" /> Try again
+                            </button>
+                        )}
+                    </div>
+                </div>
             )}
         </main>
     );

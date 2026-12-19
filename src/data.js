@@ -1,4 +1,5 @@
 export const CITY = "Butuan City, Philippines";
+export const CITY_LL = { lat: 8.9475, lng: 125.5406 }; // Butuan
 
 export const CATS = {
     eat: { icon: "utensils", q: "Craving" },
